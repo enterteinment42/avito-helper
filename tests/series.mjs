@@ -1,6 +1,6 @@
 // Серия фото в 2б (28.09.2026): свои ракурсы товара → по кадру на каждый, одна комната на
 // серию. Сначала первый кадр, остальные — отдельной кнопкой с ценой; первый кадр вторым
-// референсом (ужатым JPEG — под лимит тела /api/image). Одиночный режим — как в git HEAD.
+// референсом (ужатым JPEG — под лимит тела /api/image).
 import { openApp, writeBaseline } from './lib.mjs';
 
 // В странице: настоящие картинки (stagedJpeg их раскодирует), заглушка сети и журнала
@@ -30,7 +30,7 @@ export async function runSeries(browser, base, t) {
   t.section('series — серия фото в 2б');
   writeBaseline();
 
-  // ── Одиночный режим: тело запроса как в HEAD ──
+  // ── Одиночный режим: сравнение с HEAD с учётом новых правил сцены ──
   {
     const old = await openApp(browser, `${base}/baseline/avito-helper.html`);
     const cur = await openApp(browser, `${base}/avito-helper.html`);
@@ -45,10 +45,19 @@ export async function runSeries(browser, base, t) {
         let sent = null;
         window.fetch = async (url, opts) => { sent = { url, body: opts.body, auth: opts.headers.Authorization }; return { ok: true, status: 200, json: async () => ({ data: [{ b64_json: 'QUJD', media_type: 'image/png' }] }) }; };
         await doStagedPhoto();
-        return JSON.stringify(sent);
+        return sent;
       });
-      const a = await run(old.page), b = await run(cur.page);
-      t.ok('одиночный «Поставить в интерьер» шлёт ровно то же, что в HEAD (тело байт в байт)', a === b, `${a.slice(0, 300)}\n${b.slice(0, 300)}`);
+      const comparableRequest = request => {
+        const body = JSON.parse(request.body);
+        body.prompt = body.prompt
+          .replace('Освещение сцены: естественный дневной свет из окна, цветная подсветка выключена.\n', '')
+          .replace('- Если в дополнительных указаниях описан свет или время суток, следуй им вместо освещения сцены.\n', '')
+          .replace(/^- Декор комнаты обычный и нейтральный[^\n]*\n/m, '')
+          .replace('естественный свет из окна или обычная комнатная лампа, живые тени', 'живые тени');
+        return JSON.stringify({ ...request, body });
+      };
+      const a = comparableRequest(await run(old.page)), b = comparableRequest(await run(cur.page));
+      t.eq('запрос одиночного кадра совпадает с HEAD после учёта новых правил сцены', b, a);
     } finally { await old.ctx.close(); await cur.ctx.close(); }
   }
 
@@ -82,6 +91,7 @@ export async function runSeries(browser, base, t) {
     // ── Первый кадр ──
     const first = await page.evaluate(async () => {
       state.vision.staged.scene = 'shelf'; state.vision.staged.extra = '';
+      state.vision.staged.light = 'lamp';
       await doStagedSeries('first');
       const s = state.vision.staged.series, r = window.__req;
       return { reqs: r.length, refs: r[0].body.input_references.map(x => x.image_url.url === state.vision.dataUrl), prompt: r[0].body.prompt === stagedPrompt(), items: s.items.length, done: !!s.items[0].dataUrl,
@@ -97,6 +107,9 @@ export async function runSeries(browser, base, t) {
 
     const rest = await page.evaluate(async () => {
       state.vision.staged.quality = 'high';
+      state.vision.staged.light = 'day';
+      state.scenesCfg.builtin.shelf = { p: 'на балконе' };
+      rebuildScenes();
       const p = doStagedSeries('rest');   // занятость ставится до первого await — смотрим сразу
       const busy = { vb: visionBusy(), guard: jActBusy('staged-series-rest', null), dis: /data-act="staged-series-rest" disabled/.test(stagedCardHTML()) };
       await p;
@@ -106,6 +119,8 @@ export async function runSeries(browser, base, t) {
         busy, n: r.length, order: r.map((q, k) => q.body.input_references[0].image_url.url === angles[k]),
         room: r.map(q => q.body.input_references.length === 2 && q.body.input_references[1].image_url.url.startsWith('data:image/jpeg')),
         rule: r.every(q => q.body.prompt.includes('ПРИЛОЖЕНЫ ДВЕ КАРТИНКИ') && q.body.prompt.startsWith(stagedPrompt(s, true))),
+        light: s.light === 'lamp' && r.every(q => q.body.prompt.includes('Освещение сцены: тёплый свет обычной комнатной лампы') && q.body.prompt.includes('покажи его на деревянной полке')),
+        lightNotice: stagedSeriesLightText(s).includes('Тёплый свет лампы') && window.__confirms.at(-1).includes('Свет первого кадра — Тёплый свет лампы'),
         // Код-ревью 23.11: «ракурс не повторяй» спорило с «товар бери с этого ракурса»
         noRebuild: r.every(q => !/сцену построй заново|не повторяй/.test(q.body.prompt)),
         q: r.map(q => q.body.quality), maxLen: Math.max(...r.map(q => q.len)), done: s.items.every(it => it.dataUrl),
@@ -115,6 +130,8 @@ export async function runSeries(browser, base, t) {
     t.ok('на время серии карточка занята: фото не сменить, повторный тап не оплачивается', rest.busy.vb && rest.busy.guard && rest.busy.dis, JSON.stringify(rest.busy));
     t.ok('остальные 4 — по одному, каждый со своим ракурсом по порядку', rest.n === 4 && rest.order.every(Boolean) && rest.done, JSON.stringify(rest));
     t.ok('вторым референсом — первый кадр, ужатый в JPEG; в промпте роли картинок названы', rest.room.every(Boolean) && rest.rule, JSON.stringify(rest));
+    t.ok('остальные кадры используют свет первого кадра', rest.light);
+    t.ok('подтверждение продолжения показывает свет первого кадра', rest.lightNotice);
     t.ok('кадры с комнатой не просят «построй сцену заново / ракурс не повторяй»', rest.noRebuild);
     t.ok('тело каждого запроса под лимитом сервера (большой PNG первого кадра ужат)', rest.maxLen < 1500000, String(rest.maxLen));
     t.ok('качество остальных — текущее (черновик первого → финал остальных), в журнале room: true', rest.q.every(q => q === 'high') && JSON.stringify(rest.ev) === JSON.stringify([[1, true], [2, true], [3, true], [4, true]]), JSON.stringify(rest));

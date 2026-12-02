@@ -795,29 +795,44 @@ const SCENE_GROUPS = [
 // clean: true — предметная съёмка на ровном фоне. У таких сцен свой блок правил
 // реализма: требовать «реальную комнату» на студийном фоне значит противоречить
 // самой сцене (см. REALISM_ROOM / REALISM_CLEAN).
+const STAGED_LIGHTS = {
+  day: { label: 'Дневной', p: 'естественный дневной свет из окна, цветная подсветка выключена' },
+  dusk: { label: 'Вечерний из окна', p: 'мягкий вечерний свет из окна' },
+  lamp: { label: 'Тёплый свет лампы', p: 'тёплый свет обычной комнатной лампы' },
+  color: { label: 'Вечер с подсветкой', p: 'вечер, приглушённый свет и мягкая цветная подсветка на стене' },
+  diffuse: { label: 'Рассеянный', p: 'мягкий рассеянный свет' },
+  even: { label: 'Равномерный', p: 'ровный равномерный свет' },
+  desk: { label: 'Настольная лампа', p: 'тёплый свет настольной лампы' },
+  overhead: { label: 'Лампа над столом', p: 'тёплый свет лампы над столом' },
+  shelf: { label: 'Подсветка полки', p: 'мягкая подсветка полки' },
+  work: { label: 'Рабочая лампа сбоку', p: 'боковой свет рабочей лампы' },
+  dim: { label: 'Приглушённый', p: 'приглушённый комнатный свет' },
+};
+
+// Первый вариант — свет по умолчанию для сцены.
 const BUILTIN_SCENES = [
   // Везде
-  { id: 'studio', label: '💡 Студия',      group: 'any', clean: true, p: 'на однотонном светло-сером студийном фоне, мягкий рассеянный свет, лёгкая тень под предметом' },
-  { id: 'white',  label: '⬜ Белый фон',   group: 'any', clean: true, p: 'на ровном белом фоне, как в каталоге магазина, равномерный свет, мягкая тень под предметом' },
-  { id: 'flat',   label: '📸 Кадр сверху', group: 'any', clean: true, p: 'вид строго сверху на однотонной матовой поверхности, ровный дневной свет, предмет в центре кадра' },
-  { id: 'hands',  label: '🤲 В руках',     group: 'any', p: 'в руках человека на нейтральном размытом фоне комнаты, кадр по грудь, лицо не видно' },
+  { id: 'studio', label: '💡 Студия',      group: 'any', clean: true, lights: ['diffuse', 'even'], p: 'на однотонном светло-сером студийном фоне, лёгкая тень под предметом' },
+  { id: 'white',  label: '⬜ Белый фон',   group: 'any', clean: true, lights: ['even', 'diffuse'], p: 'на ровном белом фоне, как в каталоге магазина, мягкая тень под предметом' },
+  { id: 'flat',   label: '📸 Кадр сверху', group: 'any', clean: true, lights: ['day', 'diffuse'], p: 'вид строго сверху на однотонной матовой поверхности, предмет в центре кадра' },
+  { id: 'hands',  label: '🤲 В руках',     group: 'any', lights: ['day', 'lamp'], p: 'в руках человека на нейтральном размытом фоне комнаты, кадр по грудь, лицо не видно' },
   // Техника и гаджеты
-  { id: 'desk',   label: '🖥 На столе',    group: 'tech', p: 'на письменном столе рядом с монитором и клавиатурой, тёплый настольный свет' },
-  { id: 'living', label: '🛋 В гостиной',  group: 'tech', p: 'в гостиной под телевизором на низкой тумбе, вечерний свет из окна' },
-  { id: 'shelf',  label: '📚 На полке',    group: 'tech', p: 'на деревянной полке стеллажа в жилой комнате, рядом несколько книг и небольшое растение' },
-  { id: 'setup',  label: '🎮 Игровой сетап', group: 'tech', p: 'в игровом уголке с приглушённым светом и мягкой цветной подсветкой на стене, вечер' },
-  { id: 'unbox',  label: '📦 Распаковка',  group: 'tech', p: 'на столе рядом с открытой коробкой и тем, что лежит в ней на фото, дневной свет' },
-  { id: 'travel', label: '🎒 В дороге',    group: 'tech', p: 'рядом с раскрытой сумкой или рюкзаком на столе, как перед поездкой, дневной свет' },
+  { id: 'desk',   label: '🖥 На столе',    group: 'tech', lights: ['desk', 'day'], p: 'на письменном столе рядом с монитором и клавиатурой' },
+  { id: 'living', label: '🛋 В гостиной',  group: 'tech', lights: ['dusk', 'day', 'lamp'], p: 'в гостиной под телевизором на низкой тумбе' },
+  { id: 'shelf',  label: '📚 На полке',    group: 'tech', lights: ['day', 'lamp'], p: 'на деревянной полке стеллажа в жилой комнате, рядом несколько книг и небольшое растение' },
+  { id: 'setup',  label: '🎮 Игровой сетап', group: 'tech', lights: ['color', 'day'], p: 'в игровом уголке' },
+  { id: 'unbox',  label: '📦 Распаковка',  group: 'tech', lights: ['day', 'lamp'], p: 'на столе рядом с открытой коробкой и тем, что лежит в ней на фото' },
+  { id: 'travel', label: '🎒 В дороге',    group: 'tech', lights: ['day', 'lamp'], p: 'рядом с раскрытой сумкой или рюкзаком на столе, как перед поездкой' },
   // Хобби и коллекции
-  { id: 'table',  label: '🎲 Игровой стол', group: 'hobby', p: 'на большом столе среди разложенной настольной игры, тёплый свет лампы над столом' },
-  { id: 'display', label: '🗄 Витрина',    group: 'hobby', p: 'на застеклённой полке-витрине среди других предметов коллекции, подсветка полки' },
-  { id: 'window', label: '🪟 Подоконник',  group: 'hobby', p: 'на широком подоконнике при дневном свете, за окном размытая городская улица' },
-  { id: 'workbench', label: '🧰 Верстак',  group: 'hobby', p: 'на рабочем столе-верстаке среди инструментов, боковой свет рабочей лампы' },
+  { id: 'table',  label: '🎲 Игровой стол', group: 'hobby', lights: ['overhead', 'day'], p: 'на большом столе среди разложенной настольной игры' },
+  { id: 'display', label: '🗄 Витрина',    group: 'hobby', lights: ['shelf', 'day'], p: 'на застеклённой полке-витрине среди других предметов коллекции' },
+  { id: 'window', label: '🪟 Подоконник',  group: 'hobby', lights: ['day', 'dusk'], p: 'на широком подоконнике, за окном размытая городская улица' },
+  { id: 'workbench', label: '🧰 Верстак',  group: 'hobby', lights: ['work', 'day'], p: 'на рабочем столе-верстаке среди инструментов' },
   // Музыкальные инструменты
-  { id: 'stand',  label: '🎸 На стойке',   group: 'music', p: 'на инструментальной стойке в жилой комнате, рядом угол дивана, дневной свет из окна' },
-  { id: 'homestudio', label: '🎙 Домашняя студия', group: 'music', p: 'в домашней студии рядом с микрофоном на стойке и наушниками, приглушённый свет' },
-  { id: 'rehearsal', label: '🪑 Репетиционная', group: 'music', p: 'в репетиционной комнате у стены с акустическими панелями, рядом усилитель и стул' },
-  { id: 'case',   label: '💼 Кейс открыт', group: 'music', p: 'рядом с открытым кейсом или чехлом на полу комнаты, дневной свет' },
+  { id: 'stand',  label: '🎸 На стойке',   group: 'music', lights: ['day', 'lamp'], p: 'на инструментальной стойке в жилой комнате, рядом угол дивана' },
+  { id: 'homestudio', label: '🎙 Домашняя студия', group: 'music', lights: ['dim', 'lamp'], p: 'в домашней студии рядом с микрофоном на стойке и наушниками' },
+  { id: 'rehearsal', label: '🪑 Репетиционная', group: 'music', lights: ['lamp', 'dim'], p: 'в репетиционной комнате у стены с акустическими панелями, рядом усилитель и стул' },
+  { id: 'case',   label: '💼 Кейс открыт', group: 'music', lights: ['day', 'lamp'], p: 'рядом с открытым кейсом или чехлом на полу комнаты' },
 ];
 
 // Правила «снято живым человеком, а не нарисовано нейросетью». Это не украшение:
@@ -831,10 +846,11 @@ const BUILTIN_SCENES = [
 const REALISM_ROOM = [
   '',
   'СНИМОК ДОЛЖЕН ВЫГЛЯДЕТЬ КАК ОБЫЧНОЕ ФОТО, А НЕ КАК КАРТИНКА ИЗ НЕЙРОСЕТИ:',
-  '- Съёмка на смартфон в реальной комнате: естественный свет из окна или обычная комнатная лампа, живые тени и отражения',
+  '- Съёмка на смартфон в реальной комнате: живые тени и отражения',
   // 23.11.2026: «пыль, неидеальный порядок, случайные предметы» убраны — модели рисовали
   // по ним потёртое кресло, ключи и провода (Денису «перебор»). Живость — светом и камерой.
   '- Аккуратная, чистая комната; слегка неровный ракурс, как при съёмке с рук',
+  '- Декор комнаты обычный и нейтральный, как в жилой квартире: картины и постеры на стенах НЕ на тему товара и не повторяют то, что на экране — никаких игровых, музыкальных и киношных постеров. Лучше простые стены почти без картин.',
   '- Обычная глубина резкости телефонной камеры, естественное зерно, без вылизанной резкости по всему кадру',
   '- НЕ надо: глянцевый рекламный рендер, 3D-графика, CGI, иллюстрация, цифровой арт, HDR-обработка, идеально симметричная композиция, «пластиковые» блики, вылизанные градиенты, светящиеся ореолы вокруг предмета, неестественно насыщенные цвета, контурная студийная подсветка',
   '- Товар и фон в одном освещении и в одной перспективе: предмет не должен выглядеть вклеенным в сцену',
@@ -842,7 +858,7 @@ const REALISM_ROOM = [
 const REALISM_CLEAN = [
   '',
   'ЭТО ЧЕСТНАЯ ПРЕДМЕТНАЯ СЪЁМКА, А НЕ КАРТИНКА ИЗ НЕЙРОСЕТИ:',
-  '- Настоящая фотография предмета на фоне: обычный мягкий свет, одна естественная тень под товаром, реальная фактура поверхностей',
+  '- Настоящая фотография предмета на фоне: естественные тени и реальная фактура поверхностей',
   '- Обычная детализация фотографии, естественное зерно, без вылизанной резкости по всему кадру',
   '- НЕ надо: 3D-рендер, CGI, иллюстрация, цифровой арт, HDR-обработка, «пластиковые» блики, светящиеся ореолы, контурная подсветка, неестественно насыщенные цвета, идеально ровные градиенты фона',
   '- Товар и фон в одном освещении: предмет не должен выглядеть вклеенным',
@@ -862,6 +878,7 @@ function applyScenePatch(base, patch) {
   for (const k of ['label', 'p', 'group', 'clean', 'hidden']) {
     if (Object.prototype.hasOwnProperty.call(patch, k)) out[k] = patch[k];
   }
+  out.editedDescription = out.p !== base.p;
   return out;
 }
 
@@ -874,7 +891,13 @@ function rebuildScenes() {
   // товар .» защищает не фильтр здесь, а stagedScenes() — список для выбора.
   SCENES = [
     ...BUILTIN_SCENES.map(s => applyScenePatch(s, builtin[s.id])),
-    ...custom.filter(s => s && s.id),
+    ...custom.filter(s => s && s.id).map(s => ({
+      ...s,
+      editedDescription: true,
+      lights: Array.isArray(s.lights)
+        ? [...new Set(s.lights.filter(id => typeof id === 'string' && Object.hasOwn(STAGED_LIGHTS, id)))]
+        : [],
+    })),
   ].filter(s => !s.hidden);
   // Список не должен опустеть: скрыть все сцены не даёт обработчик, но набор
   // может приехать битым из файла или с сервера. Возвращаем заводские С УЧЁТОМ
@@ -934,7 +957,10 @@ function sceneUsed(id) {
 function sceneEnsureValid() {
   const st = state.vision?.staged;
   if (!st) return;
-  if (!stagedScenes().some(s => s.id === st.scene)) st.scene = sceneFirstId();
+  if (!stagedScenes().some(s => s.id === st.scene)) {
+    st.scene = sceneFirstId();
+    st.light = '';
+  }
 }
 
 // Качество — главный рычаг цены, сильнее выбора модели: замер 13.09 на одном и том
@@ -961,8 +987,9 @@ function freshVision() {
     uncertain: [], picks: {},          // «по фото не отличить» + что человек выбрал
     staged: {                          // направление 2б: «товар в интерьере»
       loading: false, error: '',
-      img: null,                       // { dataUrl, scene } — последняя сгенерированная картинка
+      img: null,                       // { dataUrl, scene, light, quality, extra } — последний кадр
       scene: sceneFirstId(),           // выбранная сцена
+      light: '',                       // пусто — свет по умолчанию для сцены
       quality: STAGED_QUALITIES[0].id, // черновик/финал — рычаг цены, см. STAGED_QUALITIES
       extra: '',                       // уточнение сцены словами
       count: 0,                        // сколько раз генерировали (для имени файла)
@@ -970,7 +997,7 @@ function freshVision() {
       // всего. Есть хоть один — карточка работает сериями: сначала первый кадр, потом остальные
       angles: [],                      // [{ dataUrl }] — ужатые JPEG, как фото распознавания
       oneRoom: true,                   // первый кадр — вторым референсом: одна комната на серию
-      series: null,                    // { scene, quality, extra, items: [{ dataUrl, error }] }
+      series: null,                    // { scene, light, quality, extra, items: [{ dataUrl, error }] }
     },
   };
 }
@@ -5729,14 +5756,31 @@ function visionToCovers() {
 const STAGED_ASPECT = '3:4';
 
 function stagedScene(id) { return sceneById(id); }
+function stagedLightId(scene, light) {
+  return scene.lights?.includes(light) ? light : scene.lights?.[0];
+}
 
-// o — снимок { scene, extra } серии; без него — то, что выбрано в карточке сейчас
+function stagedSceneSnapshot(id, lightId) {
+  const scene = stagedScene(id);
+  const { id: sceneId, p, label, clean, editedDescription } = scene;
+  const light = STAGED_LIGHTS[stagedLightId(scene, lightId)];
+  return { id: sceneId, p, label, clean, editedDescription, light };
+}
+
+function stagedSeriesLightText(series) {
+  const scene = series.sceneSnapshot ?? stagedSceneSnapshot(series.scene, series.light);
+  const preset = scene.light?.label ?? 'по описанию сцены';
+  return `Свет первого кадра — ${preset}${series.extra.trim() ? ' (с учётом доп. указаний)' : ''}`;
+}
+
+// o — настройки кадра; без него — то, что выбрано в карточке сейчас
 // withRef — к запросу приложена вторая картинка с комнатой («Доделать в финал»: черновик;
 // серия: готовый кадр). Тогда сцену и ракурс задаёт она и её правило, а «построй сцену
 // заново» противоречило бы ему (код-ревью 23.11, коммит 4f5406b).
 function stagedPrompt(o, withRef = false) {
   const st = o || state.vision.staged;
-  const sc = stagedScene(st.scene);
+  const sc = st.sceneSnapshot ?? stagedSceneSnapshot(st.scene, st.light);
+  const light = sc.light;
   const extra = st.extra.trim();
   // Название товара даём как подсказку, а не как задание «нарисуй такой товар»:
   // источник истины — фото, текст лишь помогает не принять геймпад за пульт.
@@ -5744,9 +5788,12 @@ function stagedPrompt(o, withRef = false) {
   return [
     `Возьми товар с приложенного фото и покажи его ${sc.p}.`,
     known ? `На фото: ${known}. Это подсказка — все детали бери с фото, а не из этого текста.` : '',
+    light ? `Освещение сцены: ${light.p}.` : '',
     extra ? `Дополнительно: ${extra}` : '',
     '',
     'ОБЯЗАТЕЛЬНО:',
+    light && sc.editedDescription ? '- Для света и времени суток используй строку «Освещение сцены» с учётом дополнительных указаний. Остальные детали бери из описания сцены.' : '',
+    extra ? '- Если в дополнительных указаниях описан свет или время суток, следуй им вместо освещения сцены.' : '',
     // 23.11.2026, gpt-image-2.6: без этого правила модель оставляла комнату с исходного
     // фото и лишь дорисовывала поверх подсветку. «Фото товара», а не «приложенное фото»:
     // в «Доделать в финал» и в серии вторая картинка — как раз комната, которую НАДО взять.
@@ -5840,6 +5887,11 @@ async function stagedRequest(prompt, refs, quality) {
     // нельзя, иначе Денис будет вводить админ-токен заново на каждый клик.
     if (r.status === 401) localStorage.removeItem('avito_admin_token');
     const text = await r.text();
+    const moderation = /\bsafety system\b|\bcontent_policy_violation\b/i.test(text)
+      || (/"provider_name"\s*:\s*"OpenAI"/i.test(text) && /\byour request was rejected[.!]?(?=\s*["\\]|\s*$)/i.test(text));
+    if (r.status === 400 && moderation) {
+      throw new Error('Модель отклонила запрос на картинку при проверке безопасности. Попробуйте ещё раз или загрузите другое фото.');
+    }
     throw new Error(r.status === 503
       ? 'Ключ OpenRouter не заведён на сервере — генерация картинок пока недоступна'
       : `Картинка ${r.status}: ${text.slice(0, 300)}`);
@@ -5871,19 +5923,21 @@ async function doStagedPhoto(polish = false) {
   // Снимок всего, что уйдёт в промпт и в журнал, — ДО await. Форма во время
   // генерации не заблокирована (а идти она может минуту), и переключённая
   // категория иначе уехала бы в журнал как та, по которой строился промпт.
-  // При доводке сцена и уточнение — черновика, а не выбранные в карточке сейчас:
+  // При доводке сцена, свет и уточнение — из черновика:
   // их могли переключить после черновика, а повторять надо именно его.
   const base = polish ? st.img : null;
   const scene = base ? base.scene : st.scene;
+  const light = base ? base.light : stagedLightId(stagedScene(scene), st.light);
+  const sceneSnapshot = base?.sceneSnapshot ?? stagedSceneSnapshot(scene, light);
   const extra = base ? (base.extra ?? st.extra) : st.extra;
   const quality = polish ? 'high' : st.quality;
   const jCategory = state.form.category;
   const jProduct = currentProductName(state.form);
   try {
     const refs = base ? [v.dataUrl, await stagedJpeg(base.dataUrl, STAGED_ROOM_PX)] : [v.dataUrl];
-    const prompt = stagedPrompt({ scene, extra }, !!base) + (base ? '\n' + STAGED_POLISH_RULE : '');
+    const prompt = stagedPrompt({ sceneSnapshot, extra }, !!base) + (base ? '\n' + STAGED_POLISH_RULE : '');
     const dataUrl = await stagedRequest(prompt, refs, quality);
-    st.img = { dataUrl, scene, quality, extra, polished: !!base };
+    st.img = { dataUrl, scene, light, sceneSnapshot, quality, extra, polished: !!base };
     st.count++;
     sceneUsed(scene);   // сцена уходит наверх списка — им и пользуются чаще всего
     jlog('staged', null, {
@@ -5993,7 +6047,10 @@ function stagedDelAngle(i) {
     // Один ракурс — снова одиночный режим. Оплаченный первый кадр серии — тот же одиночный
     // результат (тот же промпт, то же фото): остаётся на карточке, а не пропадает (ревью серии)
     const s = st.series, f = s && s.items[0].dataUrl;
-    if (f) { st.img = { dataUrl: f, scene: s.scene, quality: s.quality0 || s.quality }; st.count++; }
+    if (f) {
+      st.img = { dataUrl: f, scene: s.scene, light: s.light, sceneSnapshot: s.sceneSnapshot, quality: s.quality0 || s.quality, extra: s.extra };
+      st.count++;
+    }
     st.series = null; st.error = '';
   }
   reForm();
@@ -6025,16 +6082,16 @@ async function doStagedSeries(which) {
   if (which === 'first') {
     if (s && s.items.some((it, i) => i > 0 && it.dataUrl) && !confirm('Начать серию заново? Готовые кадры серии будут убраны.')) return;
     // quality0 — качество первого кадра: остальные могут пойти другим (см. 'rest')
-    s = st.series = { scene: st.scene, quality: st.quality, quality0: st.quality, extra: st.extra, oneRoom: st.oneRoom,
+    s = st.series = { scene: st.scene, light: stagedLightId(stagedScene(st.scene), st.light), sceneSnapshot: stagedSceneSnapshot(st.scene, st.light), quality: st.quality, quality0: st.quality, extra: st.extra, oneRoom: st.oneRoom,
       items: [{ aid: 0, src: v.dataUrl }, ...st.angles.map(a => ({ aid: a.id, src: a.dataUrl }))].map(x => ({ ...x, dataUrl: null, error: '' })) };
   } else {
     if (!s || !s.items[0].dataUrl) return;
-    // Сцена и уточнение — от первого кадра (комната уже выбрана), а качество и «одну комнату»
+    // Сцена, свет и уточнение — от первого кадра, а качество и «одну комнату»
     // берём текущие: первый кадр подбирают черновиком, остальные можно делать финалом
     s.quality = st.quality; s.oneRoom = st.oneRoom;
     const n = stagedSeriesPending();
     if (!n) return;
-    if (!confirm(`Сделать ещё ${n} ${n === 1 ? 'кадр' : n < 5 ? 'кадра' : 'кадров'} серии?\n\n${n} × ${stagedUsd(s.quality, 1)} ≈ ${stagedUsd(s.quality, n)} (${(STAGED_QUALITIES.find(q => q.id === s.quality) || {}).label || s.quality}).\n${s.oneRoom ? 'Комната — как на первом кадре.' : 'Комната у каждого кадра — своя (галочка «Одна комната» снята).'}`)) return;
+    if (!confirm(`Сделать ещё ${n} ${n === 1 ? 'кадр' : n < 5 ? 'кадра' : 'кадров'} серии?\n\n${n} × ${stagedUsd(s.quality, 1)} ≈ ${stagedUsd(s.quality, n)} (${(STAGED_QUALITIES.find(q => q.id === s.quality) || {}).label || s.quality}).\n${s.oneRoom ? 'Комната — как на первом кадре.' : 'Комната у каждого кадра — своя (галочка «Одна комната» снята).'}\n${stagedSeriesLightText(s)}.`)) return;
   }
   st.loading = true; st.error = '';
   reForm();
@@ -6135,9 +6192,10 @@ function stagedSeriesHTML(busy) {
   const grid = s ? `<div class="staged-series">${s.items.map((it, i) => `<div class="staged-cell">${it.dataUrl ? `<img src="${esc(it.dataUrl)}" alt="кадр ${i + 1}">` : `<span>${s.running === i ? '⏳' : it.error ? '⚠' : i === 0 ? 'первый кадр' : 'ждёт'}</span>`}<b>${i + 1}</b></div>`).join('')}</div>` : '';
   return `${row}
     <div class="vision-ask-opts"><button class="chip ${st.oneRoom ? 'on' : ''}" data-act="staged-oneroom" ${busy ? 'disabled' : ''} title="Первый кадр идёт образцом комнаты для остальных">🛋 Одна комната</button></div>
+    ${first && pending ? `<div class="vision-hint">${esc(stagedSeriesLightText(s))}.</div>` : ''}
     <div class="vision-btns">${btns}</div>
     ${grid}
-    ${s && first ? `<div class="vision-hint">Серия: «${esc(stagedScene(s.scene).label)}», ${esc((STAGED_QUALITIES.find(x => x.id === s.quality) || {}).label || s.quality)}. ⚠ Сверьте каждый кадр с его фото: модель, цвет, надписи и комплектация должны совпадать.</div>` : ''}`;
+    ${s && first ? `<div class="vision-hint">Серия: «${esc(s.sceneSnapshot?.label ?? stagedScene(s.scene).label)}», ${esc((STAGED_QUALITIES.find(x => x.id === s.quality) || {}).label || s.quality)}. ⚠ Сверьте каждый кадр с его фото: модель, цвет, надписи и комплектация должны совпадать.</div>` : ''}`;
 }
 
 function stagedCardHTML() {
@@ -6145,6 +6203,8 @@ function stagedCardHTML() {
   const st = v.staged;
   if (!v.dataUrl) return '';   // без исходного фото ставить товар некуда
   const busy = visionBusy();
+  const scene = stagedScene(st.scene);
+  const light = stagedLightId(scene, st.light);
   return `<div class="vision-ask" style="gap:9px">
     <div class="vision-ask-head">🏠 Товар в интерьере <span class="vision-hint">— фото товара на живом фоне, для антидубля обложек</span></div>
     ${(() => {
@@ -6164,6 +6224,10 @@ function stagedCardHTML() {
       return `<div class="vision-ask-opts">${top.map(id => chip(sceneById(id))).join('')}</div>
       ${rest.length ? `<details class="staged-more"><summary>Ещё сцены (${rest.length})</summary>${byGroup}${orphanHTML}</details>` : ''}`;
     })()}
+    ${scene.lights?.length ? `<div class="vision-ask-opts" role="group" aria-label="Освещение">
+      <span class="vision-hint" style="align-self:center">Свет</span>
+      ${scene.lights.map(id => `<button class="chip ${light === id ? 'on' : ''}" data-act="staged-light" data-k="${id}" aria-pressed="${light === id}" ${busy ? 'disabled' : ''}>${esc(STAGED_LIGHTS[id].label)}</button>`).join('')}
+    </div>` : ''}
     <input type="text" data-act="staged-extra" placeholder="своими словами: что ещё в кадре (необязательно)" value="${esc(st.extra)}" ${busy ? 'disabled' : ''}>
     <div class="vision-ask-opts">
       ${STAGED_QUALITIES.map(q => `<button class="chip ${st.quality === q.id ? 'on' : ''}" data-act="staged-quality" data-k="${q.id}" title="${esc(q.hint)}" ${busy ? 'disabled' : ''}>${esc(q.label)}</button>`).join('')}
@@ -6181,7 +6245,7 @@ function stagedCardHTML() {
     ${st.img ? `
     <div class="staged-out">
       <img src="${esc(st.img.dataUrl)}" alt="товар в интерьере">
-      <div class="vision-hint">Сцена «${esc(stagedScene(st.img.scene).label)}», ${STAGED_ASPECT}, ${esc((STAGED_QUALITIES.find(q => q.id === st.img.quality) || {}).label || st.img.quality || '')}. ⚠ Сверьте с исходным фото: модель, цвет, надписи и комплектация должны совпадать — иначе объявление введёт покупателя в заблуждение.</div>
+      <div class="vision-hint">Сцена «${esc(st.img.sceneSnapshot?.label ?? stagedScene(st.img.scene).label)}», ${STAGED_ASPECT}, ${esc((STAGED_QUALITIES.find(q => q.id === st.img.quality) || {}).label || st.img.quality || '')}. ⚠ Сверьте с исходным фото: модель, цвет, надписи и комплектация должны совпадать — иначе объявление введёт покупателя в заблуждение.</div>
     </div>` : ''}`}
     ${st.angles.length && st.error ? `<div class="vision-err">⚠ ${esc(st.error)}</div>` : ''}
   </div>`;
@@ -12718,7 +12782,17 @@ document.addEventListener('click', e => {
     case 'staged-covers':      stagedToCovers(); break;
     case 'staged-download':    stagedDownload(); break;
     case 'staged-scene':
-      if (!visionBusy()) { state.vision.staged.scene = el.dataset.k; reForm(); }
+      if (!visionBusy() && state.vision.staged.scene !== el.dataset.k) {
+        state.vision.staged.scene = el.dataset.k;
+        state.vision.staged.light = '';
+        reForm();
+      }
+      break;
+    case 'staged-light':
+      if (!visionBusy() && stagedScene(state.vision.staged.scene).lights?.includes(el.dataset.k)) {
+        state.vision.staged.light = el.dataset.k;
+        reForm();
+      }
       break;
     case 'staged-quality':
       if (!visionBusy()) { state.vision.staged.quality = el.dataset.k; reForm(); }

@@ -76,6 +76,51 @@ export async function runStaged(browser, base, t) {
     t.ok('кнопка генерации показана', shown.genBtn);
     t.ok('кнопок результата пока нет', shown.noCovers);
 
+    await page.evaluate(() => {
+      state.vision.staged.scene = 'setup';
+      reForm();
+    });
+    const lights = page.getByRole('group', { name: 'Освещение' });
+    const day = lights.getByRole('button', { name: 'Дневной' });
+    const evening = lights.getByRole('button', { name: 'Вечер с подсветкой' });
+    t.eq('в игровом сетапе по умолчанию выбран вечер', await evening.getAttribute('aria-pressed'), 'true');
+    await day.click();
+    t.eq('дневной свет выбирается кнопкой', await day.getAttribute('aria-pressed'), 'true');
+    const lightPrompt = await page.evaluate(() => ({
+      day: stagedPrompt(),
+      override: stagedPrompt({ scene: 'setup', light: 'color', extra: 'днём, свет из окна' }),
+    }));
+    t.ok('дневной вариант не содержит указания включить вечернюю подсветку',
+      /Освещение сцены: естественный дневной свет из окна/.test(lightPrompt.day) && !/вечер, приглушённый свет/.test(lightPrompt.day));
+    t.ok('уточнение про дневной свет идёт после вечернего пресета и имеет приоритет',
+      /Освещение сцены: вечер[^\n]*\nДополнительно: днём, свет из окна/.test(lightPrompt.override) &&
+      lightPrompt.override.includes('описан свет или время суток, следуй им вместо освещения сцены'));
+    await page.locator('[data-act="staged-scene"][data-k="studio"]').click();
+    t.eq('в студии только её варианты света', (await lights.getByRole('button').allTextContents()).join(', '), 'Рассеянный, Равномерный');
+    await page.locator('.staged-more summary').click();
+    await page.locator('[data-act="staged-scene"][data-k="setup"]').click();
+    t.eq('при смене сцены восстанавливается её свет по умолчанию', await evening.getAttribute('aria-pressed'), 'true');
+
+    const savedScenes = await page.evaluate(() => {
+      const previous = state.scenesCfg;
+      state.scenesCfg = {
+        builtin: { setup: { p: 'в игровом уголке рядом с полкой, вечером' } },
+        custom: [{ id: 'custom-light', label: 'Своя', p: 'в комнате', lights: ['unknown', 'day', 'day', 'toString', {}] }],
+      };
+      rebuildScenes();
+      const edited = stagedPrompt({ scene: 'setup', light: 'day', extra: 'днём' });
+      state.vision.staged.scene = 'custom-light';
+      const imported = stagedCardHTML();
+      state.scenesCfg = previous;
+      rebuildScenes();
+      return { edited, imported };
+    });
+    t.ok('правка встроенной сцены сохраняет пресет и задаёт ему приоритет над описанием',
+      /Освещение сцены: естественный дневной свет/.test(savedScenes.edited) &&
+      /используй строку «Освещение сцены» с учётом дополнительных указаний/.test(savedScenes.edited));
+    t.eq('импортированная сцена показывает только известные варианты света без дублей',
+      (savedScenes.imported.match(/data-act="staged-light"/g) || []).length, 1);
+
     // ── Промпт: товар не перерисовывать ─────────────────────
     const prompt = await page.evaluate(() => {
       state.form.category = 'phys';
@@ -112,6 +157,9 @@ export async function runStaged(browser, base, t) {
       /КАК ОБЫЧНОЕ ФОТО, А НЕ КАК КАРТИНКА ИЗ НЕЙРОСЕТИ/.test(prompt.bare));
     t.ok('и просит чистую комнату без бытового беспорядка',
       /Аккуратная, чистая комната/.test(prompt.bare) && !/пыль|неидеальный порядок|случайные предметы/.test(prompt.bare));
+    t.ok('правило нейтрального декора входит только в комнатный промпт',
+      /Декор комнаты обычный и нейтральный[^\n]*НЕ на тему товара и не повторяют то, что на экране/.test(prompt.bare) &&
+      !prompt.studio.includes('Декор комнаты'));
     t.ok('и запрещает рендер, CGI и рекламный глянец',
       /3D-графика, CGI/.test(prompt.bare) && /глянцевый рекламный рендер/.test(prompt.bare));
     t.ok('и требует общего освещения товара и фона', /не должен выглядеть вклеенным/.test(prompt.bare));
@@ -308,6 +356,41 @@ export async function runStaged(browser, base, t) {
     t.ok('ошибка попала в журнал', noKey.logged.some(x => x.ev === 'error' && x.data.stage === 'staged_photo'));
     t.eq('флаг загрузки снят и после ошибки', noKey.loading, false);
 
+    await stubFetch(page, { status: 400, json: { error: { message: 'Provider returned error', metadata: {
+      raw: JSON.stringify({ error: { message: 'Your request was rejected by the safety system.' } }),
+      provider_name: 'OpenAI',
+    } } } });
+    const rejected = await gen(page);
+    const rejectionUI = await page.evaluate(() => ({ sent: window.__req.length, card: stagedCardHTML() }));
+    t.ok('отказ модели понятен на карточке, можно повторить или сменить фото',
+      rejectionUI.card.includes(rejected.error) && /Модель отклонила.*Попробуйте ещё раз или загрузите другое фото/.test(rejected.error), rejected.error);
+    t.ok('отказ не запускает повторный запрос и сохраняет готовый кадр',
+      rejectionUI.sent === 1 && !rejected.loading && !!rejected.img, JSON.stringify({ sent: rejectionUI.sent, loading: rejected.loading }));
+    t.eq('отказ модели не сбрасывает токен', rejected.token, 'test-token');
+
+    const shortRejection = await page.evaluate(async () => {
+      const originalFetch = window.fetch;
+      try {
+        window.fetch = async () => ({
+          ok: false, status: 400,
+          text: async () => JSON.stringify({ error: { metadata: {
+            raw: JSON.stringify({ error: { message: 'Your request was rejected.' } }),
+            provider_name: 'OpenAI',
+          } } }),
+        });
+        await stagedRequest('проба', [state.vision.dataUrl], 'medium');
+      } catch (err) {
+        return err.message;
+      } finally {
+        window.fetch = originalFetch;
+      }
+    });
+    t.eq('сокращённый отказ OpenAI даёт то же понятное сообщение', shortRejection, rejected.error);
+
+    await stubFetch(page, { status: 400, text: 'Invalid image dimensions' });
+    const badRequest = await gen(page);
+    t.eq('обычный 400 показывает причину ошибки', badRequest.error, 'Картинка 400: Invalid image dimensions');
+
     await stubFetch(page, { status: 500, text: 'upstream вернул не JSON' });
     const err500 = await gen(page);
     t.ok('5xx показывает статус', /Картинка 500/.test(err500.error), err500.error);
@@ -450,13 +533,14 @@ export async function runStaged(browser, base, t) {
     t.eq('в localStorage нет ключей staged/vision', persisted.staged.length, 0, JSON.stringify(persisted.staged));
     t.eq('и ни одного base64', persisted.big.length, 0, JSON.stringify(persisted.big));
 
-    // Три ошибки выше вызваны нарочно (503/500/401), и doStagedPhoto печатает их
-    // в консоль осознанно — как это делает и распознавание. Фильтр узкий: любая
+    // Ошибки выше вызваны нарочно, и doStagedPhoto печатает их в консоль.
+    // Фильтр узкий: любая
     // другая запись в консоли по-прежнему валит секцию.
     const unexpected = consoleErrors.filter(e =>
       !/Ключ OpenRouter не заведён на сервере/.test(e) &&
-      !/Картинка (500|401):/.test(e));
-    t.eq('нарочные ошибки действительно залогированы', consoleErrors.length - unexpected.length, 3);
+      !/Модель отклонила запрос на картинку при проверке безопасности/.test(e) &&
+      !/Картинка (500|401):|Картинка 400: Invalid image dimensions/.test(e));
+    t.eq('нарочные ошибки действительно залогированы', consoleErrors.length - unexpected.length, 5);
     t.ok('других ошибок в консоли нет', unexpected.length === 0, unexpected.join('\n'));
   } finally {
     await ctx.close();

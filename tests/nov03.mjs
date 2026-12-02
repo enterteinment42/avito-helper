@@ -52,6 +52,8 @@ export async function runNov03(browser, base, t) {
         return { ok: true, status: 200, json: async () => ({ data: [{ b64_json: png.slice(png.indexOf(',') + 1), media_type: 'image/png' }] }), text: async () => '' };
       };
       const st = state.vision.staged;
+      st.scene = 'setup';
+      st.light = 'day';
       st.quality = 'medium';
       await doStagedPhoto();
       const draftScene = st.img.scene;
@@ -59,6 +61,9 @@ export async function runNov03(browser, base, t) {
       // Сцену переключили после черновика — доводка всё равно повторяет черновик
       const other = SCENES.find(x => x.id !== draftScene).id;
       st.scene = other;
+      st.light = 'diffuse';
+      state.scenesCfg.builtin[draftScene] = { hidden: true };
+      rebuildScenes();
       await doStagedPhoto(true);
       const req = window.__req[1];
       const out = {
@@ -70,7 +75,8 @@ export async function runNov03(browser, base, t) {
         draftRebuild: /сцену построй заново|не повторяй/.test(req.body.prompt),
         draftBgRule: req.body.prompt.includes('НЕ переносить'),
         draftPrompt: window.__req[0].body.prompt,
-        scene: st.img.scene === draftScene,
+        scene: st.img.scene === draftScene && req.body.prompt.includes('покажи его в игровом уголке'),
+        light: st.img.light === 'day' && req.body.prompt.includes('Освещение сцены: естественный дневной свет'),
         polished: st.img.polished === true && st.img.quality === 'high',
         btnGone: !stagedCardHTML().includes('data-act="staged-polish"'),
       };
@@ -87,6 +93,7 @@ export async function runNov03(browser, base, t) {
     t.ok('доводка НЕ просит строить сцену заново — она повторяет черновик', !r.draftRebuild);
     t.ok('но фон с фото товара не берёт и при доводке', r.draftBgRule);
     t.ok('сцена — черновика, а не переключённая после', r.scene);
+    t.ok('доводка сохраняет выбранный свет черновика', r.light);
     t.ok('у финала кнопки нет, повторно не доводится', r.btnGone && r.noRepeat);
     t.ok('консоль чистая', consoleErrors.length === 0, consoleErrors.join('\n'));
     await ctx.close();
