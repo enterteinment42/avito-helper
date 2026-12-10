@@ -50,12 +50,13 @@ export async function runTruncate(browser, base, t) {
 
     // ── Бюджет выхода ───────────────────────────────────────
     const gt = await page.evaluate(() => ({
-      one: genTokens(1), three: genTokens(3), five: genTokens(5),
+      one: genTokens(1), three: genTokens(3), five: genTokens(5), ten: genTokens(10),
       def: genTokens(undefined), str: genTokens('4'), junk: genTokens(null),
     }));
     t.eq('бюджет на 3 варианта больше прежних фиксированных 4000', gt.three, 5800);
     t.eq('на 1 вариант', gt.one, 2600);
-    t.eq('на 5 вариантов упирается в потолок 8000', gt.five, 8000);
+    t.eq('на 5 вариантов', gt.five, 9000);
+    t.eq('потолок выхода поднят до 16000', gt.ten, 16000);
     t.eq('без аргумента считает как за 3', gt.def, 5800);
     t.eq('строка приводится к числу', gt.str, 7400);
     t.eq('мусор не даёт NaN', gt.junk, 5800);
@@ -100,6 +101,37 @@ export async function runTruncate(browser, base, t) {
     t.eq('описание со скобками и кавычками восстановлено точно', s.p1.d0, payload.d1);
     t.ok('когда спасать нечего — понятная ошибка, а не про JSON',
       /оборван/i.test(s.p0.err || '') && !/position/i.test(s.p0.err || ''), 'получено: ' + s.p0.err);
+
+    // ── Голый массив и ответ модели в ошибке (находка 10.12) ──
+    const bare = await page.evaluate(() => {
+      const tryParse = txt => {
+        try { const l = parseVariants(txt); return { n: l.length, salv: !!l._salvaged, titles: l.map(v => v.title) }; }
+        catch (e) { return { err: e.message, reply: e.reply || '' }; }
+      };
+      const two = [
+        { id: 1, title: 'Первый', description: 'Раз. Платформы: PS5' },
+        { id: 2, title: 'Второй', description: 'Два. Платформы: PS5' },
+      ];
+      const json = JSON.stringify(two);
+      return {
+        bare: tryParse(json),
+        prose: tryParse('Вот варианты: ' + json),
+        cut: tryParse(json.slice(0, json.indexOf('"Второй"') + 8)),
+        proseErr: tryParse('Извините, не могу помочь с этим объявлением.'),
+        extracted: extractJSON('Вот: ' + json),
+      };
+    });
+    t.eq('голый массив разбирается как набор вариантов', bare.bare.n, 2);
+    t.eq('и не считается спасённым', bare.bare.salv, false);
+    t.eq('проза перед голым массивом не мешает', bare.prose.n, 2);
+    t.eq('оборванный голый массив спасает целый вариант', bare.cut.n, 1);
+    t.ok('ошибка показывает начало ответа модели', /Извините/.test(bare.proseErr.err || ''),
+      'получено: ' + bare.proseErr.err);
+    t.ok('и кладёт сырой ответ для журнала', /Извините/.test(bare.proseErr.reply || ''));
+    t.eq('extractJSON сохраняет квадратные скобки', bare.extracted, JSON.stringify([
+      { id: 1, title: 'Первый', description: 'Раз. Платформы: PS5' },
+      { id: 2, title: 'Второй', description: 'Два. Платформы: PS5' },
+    ]));
 
     // ── stop_reason в callAI ────────────────────────────────
     const stop = await page.evaluate(async () => {
@@ -172,6 +204,58 @@ export async function runTruncate(browser, base, t) {
     t.ok('спасённые варианты проштампованы как обычные', gen.stamped);
     t.ok('обрыв виден в журнале', gen.logged?.truncated === true);
     t.eq('и варианты в журнал попали', gen.logged?.variants?.length, 2);
+
+    // ── Авто-повтор после «пусто + лимит» ───────────────────
+    // Модель 5-го поколения может потратить весь бюджет на блоки ДО текста и
+    // вернуть пустоту со stop_reason max_tokens. callAI помечает такую ошибку
+    // e.truncated, и doGenerate обязан повторить запрос: бюджет с запасом,
+    // вариантов на один меньше — вместо того чтобы сдаться сразу.
+    const retry = await page.evaluate(async () => {
+      window.__toasts = [];
+      const origToast = window.toast;
+      window.toast = m => { window.__toasts.push(String(m)); };
+      const calls = [];
+      window.callAI = async (messages, opts = {}) => {
+        calls.push({ max_tokens: opts.max_tokens, content: String(messages[0]?.content || '') });
+        if (calls.length === 1) {
+          const e = new Error('Ответ модели не уместился в лимит');
+          e.truncated = true;
+          throw e;
+        }
+        return JSON.stringify({ variants: [
+          { id: 1, title: 'Повтор-1', description: 'описание A', style: 'деловой' },
+          { id: 2, title: 'Повтор-2', description: 'описание B', style: 'деловой' },
+        ]});
+      };
+      state.form = JSON.parse(JSON.stringify({ ...DEF_FORM, category: 'game', gameName: 'Doom', gamePlatforms: ['PS5'], count: 3 }));
+      state.results = []; state.extraResults = [];
+      await doGenerate();
+      const r = { n: state.results.length, err: state.error, calls, toasts: window.__toasts.slice() };
+      window.toast = origToast;
+      return r;
+    });
+    t.eq('после пустого обрыва запрос повторяется', retry.calls.length, 2);
+    t.ok('повтор идёт с большим бюджетом',
+      retry.calls[1].max_tokens > retry.calls[0].max_tokens,
+      JSON.stringify(retry.calls.map(c => c.max_tokens)));
+    t.ok('повтор просит на вариант меньше', /Вариантов: 2\b/.test(retry.calls[1].content)
+      && /Вариантов: 3\b/.test(retry.calls[0].content), retry.calls[1].content.slice(-40));
+    t.eq('и результат получен', retry.n, 2);
+    t.ok('ошибка наружу не выставлена', !retry.err, 'ошибка: ' + retry.err);
+    t.ok('продавцу сказано, сколько запросили повторно',
+      retry.toasts.some(m => /2 из 3/.test(m)), 'тосты: ' + JSON.stringify(retry.toasts));
+
+    // Ошибку, не связанную с обрывом (сеть, 401), повторять нельзя.
+    const noRetry = await page.evaluate(async () => {
+      let calls = 0;
+      window.callAI = async () => { calls++; throw new Error('Claude 401: нет токена'); };
+      state.form = JSON.parse(JSON.stringify({ ...DEF_FORM, category: 'game', gameName: 'Doom', gamePlatforms: ['PS5'], count: 3 }));
+      state.results = []; state.error = null;
+      await doGenerate();
+      return { calls, err: state.error };
+    });
+    t.eq('не-обрывную ошибку не повторяют', noRetry.calls, 1);
+    t.ok('и показывают как есть', /401/.test(noRetry.err || ''), 'ошибка: ' + noRetry.err);
 
     // Полный ответ предупреждения не даёт — иначе тост превратится в шум
     const clean = await page.evaluate(async p => {
@@ -465,9 +549,9 @@ export async function runTruncate(browser, base, t) {
     t.ok('и про обрыв молчим — пришло столько, сколько просили',
       !fullT.toasts.some(m => /оборвал/i.test(m)), 'тосты: ' + JSON.stringify(fullT.toasts));
 
-    // Пустой ответ выше спровоцирован нарочно, и приложение штатно пишет его
-    // в консоль — ждём отсутствия всего ОСТАЛЬНОГО.
-    const unexpected = consoleErrors.filter(m => !/оборвал|сопоставить/i.test(m));
+    // Пустой ответ и 401 ниже спровоцированы нарочно, и приложение штатно пишет
+    // их в консоль — ждём отсутствия всего ОСТАЛЬНОГО.
+    const unexpected = consoleErrors.filter(m => !/оборвал|сопоставить|Claude 401/i.test(m));
     t.ok('в консоли нет ничего, кроме нарочно спровоцированной ошибки',
       unexpected.length === 0, unexpected.join('\n'));
   } finally {

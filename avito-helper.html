@@ -3579,7 +3579,7 @@ async function callAI(messages, opts = {}) {
     // проверки он всплывал позже загадочной ошибкой разбора JSON, а настоящая
     // причина («не поместилось») нигде не называлась.
     if (d.stop_reason === 'max_tokens') {
-      if (!out.trim()) throw new Error(truncMsg(opts));
+      if (!out.trim()) { const e = new Error(truncMsg(opts)); e.truncated = true; throw e; }
       opts.onTruncated?.('max_tokens');
     }
     return out;
@@ -3603,7 +3603,7 @@ async function callAI(messages, opts = {}) {
     const d = await r.json();
     const out = d.choices?.[0]?.message?.content || '';
     if (d.choices?.[0]?.finish_reason === 'length') { // у OpenRouter обрыв по лимиту зовётся так
-      if (!out.trim()) throw new Error(truncMsg(opts));
+      if (!out.trim()) { const e = new Error(truncMsg(opts)); e.truncated = true; throw e; }
       opts.onTruncated?.('max_tokens');
     }
     return out;
@@ -3614,12 +3614,39 @@ async function callAI(messages, opts = {}) {
 
 // Достаёт JSON из ответа модели, даже если он обёрнут пояснительным текстом.
 // Веб-поиск бонусов предзаказа часто добавляет прозу до/после JSON — F3.
+// Границы JSON в ответе модели — объект или массив. Голый массив раньше
+// терял квадратные скобки: срез шёл от первой «{» до последней «}», строка
+// становилась невалидной, и разбор объявления падал «ни одного варианта».
+function jsonSpan(raw, open, from) {
+  const close = open === '{' ? '}' : ']';
+  let depth = 0, inStr = false, esc = false;
+  for (let i = from; i < raw.length; i++) {
+    const ch = raw[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === '\\') esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') { inStr = true; continue; }
+    if (ch === open) depth++;
+    else if (ch === close) { depth--; if (depth === 0) return i; }
+  }
+  return -1;
+}
+
 function extractJSON(text) {
   const raw = (text || '').trim();
   const fence = raw.match(/```(?:json)?\s*([\s\S]*?)```/);
   if (fence) return fence[1].trim();
-  const first = raw.indexOf('{'), last = raw.lastIndexOf('}');
-  return (first !== -1 && last > first) ? raw.slice(first, last + 1) : raw;
+  const arr = raw.indexOf('['), obj = raw.indexOf('{');
+  // Массив берём, только если он похож на JSON, а не на скобку в прозе.
+  const arrayStart = arr !== -1 && (obj === -1 || arr < obj)
+    && /^\s*[\[{"]/.test(raw.slice(arr + 1));
+  const start = arrayStart ? arr : obj;
+  if (start === -1) return raw;
+  const end = jsonSpan(raw, raw[start], start);
+  return end !== -1 ? raw.slice(start, end + 1) : raw.slice(start);
 }
 
 // Сколько выхода просить под N вариантов объявления. Фиксированные 4000 обрывали
@@ -3627,9 +3654,42 @@ function extractJSON(text) {
 // полные эталоны (до 1720 знаков — модель подражает длине образцов), а extractJSON
 // потом срезал недописанный хвост по последней «}», и наружу выходила загадочная
 // ошибка JSON вместо честного «не поместилось». Лимит — только верхняя граница,
-// платим за фактический выход, поэтому берём с запасом. Потолок 8000 — чтобы
-// запрос приняла и модель со скромным пределом выхода.
-function genTokens(n) { return Math.min(8000, 1000 + (Number(n) || 3) * 1600); }
+// платим за фактический выход, поэтому берём с запасом. Потолок поднят с 8000 до
+// 16000: на моделях 5-го поколения бюджет иногда уходит на блоки ДО текста
+// (размышление, tool-use веб-поиска), и модель возвращает пустоту со stop_reason
+// max_tokens. 16000 принимают все модели из списка; больше не просим.
+const GEN_MAX_TOKENS = 16000;
+function genTokens(n) { return Math.min(GEN_MAX_TOKENS, 1000 + (Number(n) || 3) * 1600); }
+
+// Запас на повтор после «пусто + лимит»: обычный бюджет плюс 4000, но не выше
+// общего потолка. Повтор уменьшает и число вариантов — вдвоём это гарантированно
+// должно поместиться.
+function genRetryTokens(n) { return Math.min(GEN_MAX_TOKENS, genTokens(n) + 4000); }
+
+// Обёртка над callAI для путей, которые генерируют варианты с людским счётчиком.
+// Если модель вернула пустоту и упёрлась в max_tokens (callAI помечает такую
+// ошибку e.truncated), один раз повторяем: бюджет с запасом, вариантов на один
+// меньше. Возвращаем фактически запрошенное число вариантов — по нему вызывающий
+// и предупреждает о неполном наборе. Другие ошибки (сеть, 401, 429) не трогаем.
+async function callGenWithRetry(messagesFor, want, opts = {}) {
+  const asked = Math.max(1, Number(want) || 3);
+  let n = asked;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let truncated = false;
+    try {
+      const text = await callAI(messagesFor(n), {
+        ...opts,
+        max_tokens: attempt === 0 ? genTokens(n) : genRetryTokens(n),
+        onTruncated: () => { truncated = true; },
+      });
+      return { text, requested: n, truncated };
+    } catch (e) {
+      if (!e || !e.truncated || attempt > 0) throw e;
+      if (n > 1) n -= 1;
+    }
+  }
+  throw new Error('Генерация: повтор не дал результата');
+}
 
 // Бюджет шага «сначала заголовки» — своя формула: заголовков просят до 12, каждый
 // с крючком, и прежние фиксированные 1400 обрывали ответ на полуслове («Unexpected
@@ -3664,8 +3724,9 @@ function salvageVariants(text) { return salvageArray(text, 'variants'); }
 function salvageArray(text, field) {
   const raw = extractJSON(text);
   const key = raw.indexOf(`"${field}"`);
-  if (key === -1) return [];
-  const start = raw.indexOf('[', key);
+  let start = key === -1 ? -1 : raw.indexOf('[', key);
+  // Модель могла отдать голый массив без обёртки {"variants":…} — берём его.
+  if (start === -1) { const lead = raw.match(/^\s*\[/); if (lead) start = lead[0].length - 1; }
   if (start === -1) return [];
   const out = [];
   let depth = 0, from = -1, inStr = false, esc = false;
@@ -3693,6 +3754,12 @@ function salvageArray(text, field) {
   return out;
 }
 
+function replyHint(text) {
+  const raw = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!raw) return '';
+  return `\n\nОтвет модели${raw.length > 600 ? ' (начало)' : ''}: «${raw.length > 600 ? raw.slice(0, 600) + '…' : raw}»`;
+}
+
 function parseVariants(text) {
   let data = null;
   try {
@@ -3700,7 +3767,11 @@ function parseVariants(text) {
   } catch(e) {
     // Ответ оборван или испорчен — берём то, что модель успела дописать целиком.
     const saved = salvageVariants(text);
-    if (!saved.length) throw new Error('Ответ модели оборван — не удалось разобрать ни одного варианта. Повторите генерацию.');
+    if (!saved.length) {
+      const err = new Error('Ответ модели оборван — не удалось разобрать ни одного варианта. Повторите генерацию.' + replyHint(text));
+      err.reply = String(text || '').slice(0, 4000); // журнал: сырой ответ для разбора
+      throw err;
+    }
     // _srcId — номер, который дала сама модель. Дыра в спасённом наборе бывает и
     // в СЕРЕДИНЕ (испорчен второй вариант, третий цел), а воронка заголовков
     // раскладывает выбранные названия по порядку — по индексу она приклеила бы
@@ -3710,8 +3781,15 @@ function parseVariants(text) {
     list._salvaged = true; // вызывающий предупредит, что набор неполный
     return list;
   }
-  if (!Array.isArray(data?.variants)) throw new Error('Нет поля variants в ответе');
-  return data.variants.map((v, i) => ({ ...v, id: i + 1 }));
+  const list = Array.isArray(data) ? data : data?.variants;
+  if (!Array.isArray(list)) {
+    const err = new Error('Нет поля variants в ответе' + replyHint(text));
+    err.reply = String(text || '').slice(0, 4000);
+    throw err;
+  }
+  return list
+    .filter(v => v && typeof v === 'object')
+    .map((v, i) => ({ ...v, id: i + 1 }));
 }
 
 // Данные о товаре без стиля/количества/few-shot — общий блок,
@@ -4274,18 +4352,20 @@ async function doGenerate() {
   const jT0 = Date.now();
   try {
     const webSearch = form.isPreorder && form.category === 'game';
-    let truncated = false;
     // Кнопки количества во время генерации не заблокированы: сколько вариантов
     // заказывали, надо запомнить ДО await, иначе предупреждение сравнит с числом,
     // которое человек переключил уже после отправки запроса.
     const want = form.count;
-    const text = await callAI([{ role: 'user', content: buildMsg(want, [], form) }], {
-      webSearch, category: form.category, phys: physModeOn(form),
-      max_tokens: genTokens(want), onTruncated: () => { truncated = true; },
-      truncHint: 'уменьшите число вариантов или длину доп. указаний',
-    });
+    const gen = await callGenWithRetry(
+      n => [{ role: 'user', content: buildMsg(n, [], form) }],
+      want,
+      { webSearch, category: form.category, phys: physModeOn(form),
+        truncHint: 'уменьшите число вариантов или длину доп. указаний' }
+    );
+    const text = gen.text, truncated = gen.truncated, requested = gen.requested;
+    if (requested !== want) toast(`⚠️ Ответ не уложился в лимит — запрошено ${requested} из ${want} вариантов`);
     state.results = parseVariants(text);
-    warnIfPartial(state.results, want, truncated);
+    warnIfPartial(state.results, requested, truncated);
     // F4: снимок формы + штамп товара/категории на каждый вариант — чтобы действия
     // карточки (Размещено/Сканер/Экспорт/↻×5) не читали форму, переключённую позже
     state.resultsForm = form;
@@ -4306,7 +4386,7 @@ async function doGenerate() {
   } catch(e) {
     state.error = e.message;
     console.error(e);
-    jlog('error', jChain, { stage: 'generate_main', message: String(e.message || '').slice(0, 300), latencyMs: Date.now() - jT0 });
+    jlog('error', jChain, { stage: 'generate_main', message: String(e.message || '').slice(0, 300), latencyMs: Date.now() - jT0, ...(e.reply ? { reply: e.reply } : {}) });
   } finally {
     state.loading = false;
     refreshResults();
@@ -4333,15 +4413,17 @@ async function doGenerateMore() {
   try {
     const excl = resultsPool().map(v => v.title);
     const webSearch = snapForm.isPreorder && snapForm.category === 'game';
-    let truncated = false;
     const want = snapForm.count; // до await: снимка может не быть, и тогда это живая форма
-    const text = await callAI([{ role: 'user', content: buildMsg(want, excl, snapForm) }], {
-      webSearch, category, phys: physModeOn(snapForm),
-      max_tokens: genTokens(want), onTruncated: () => { truncated = true; },
-    });
+    const gen = await callGenWithRetry(
+      n => [{ role: 'user', content: buildMsg(n, excl, snapForm) }],
+      want,
+      { webSearch, category, phys: physModeOn(snapForm) }
+    );
+    const text = gen.text, truncated = gen.truncated, requested = gen.requested;
+    if (requested !== want) toast(`⚠️ Ответ не уложился в лимит — запрошено ${requested} из ${want} вариантов`);
     const fresh = parseVariants(text);
     if (!fresh.length) throw new Error('AI не вернул варианты');
-    warnIfPartial(fresh, want, truncated);
+    warnIfPartial(fresh, requested, truncated);
     if (state.results !== originalResults) return;
     // Bug #11: parseVariants нумерует ответ заново с 1, поэтому «Ещё варианты»
     // получали те же id, что и основной набор, а findResult()/findResultRef()
@@ -4363,7 +4445,7 @@ async function doGenerateMore() {
     });
   } catch(e) {
     toast('Ошибка: ' + e.message);
-    jlog('error', jChain, { stage: 'generate_more', message: String(e.message || '').slice(0, 300) });
+    jlog('error', jChain, { stage: 'generate_more', message: String(e.message || '').slice(0, 300), ...(e.reply ? { reply: e.reply } : {}) });
   } finally {
     state.extraLoading = false;
     refreshResults();
@@ -4432,7 +4514,7 @@ async function doBatchGenerate(form = generationForm()) {
   } catch(e) {
     state.error = e.message;
     console.error(e);
-    jlog('error', jChain, { stage: 'generate_batch', message: String(e.message || '').slice(0, 300), regions: regions.length });
+    jlog('error', jChain, { stage: 'generate_batch', message: String(e.message || '').slice(0, 300), regions: regions.length, ...(e.reply ? { reply: e.reply } : {}) });
   } finally {
     state.loading = false;
     state.batchChunkProgress = null;
@@ -4598,7 +4680,7 @@ ${list}
   } catch(e) {
     state.error = e.message;
     console.error(e);
-    jlog('error', jChain, { stage: 'generate_descriptions', message: String(e.message || '').slice(0, 300) });
+    jlog('error', jChain, { stage: 'generate_descriptions', message: String(e.message || '').slice(0, 300), ...(e.reply ? { reply: e.reply } : {}) });
   } finally {
     state.loading = false; state.loadingKind = null;
     refreshResults();
@@ -4686,7 +4768,7 @@ async function doRegen(id) {
     }
   } catch(e) {
     toast('Ошибка: ' + e.message);
-    jlog('error', null, { stage: 'regen', message: String(e.message || '').slice(0, 300) });
+    jlog('error', null, { stage: 'regen', message: String(e.message || '').slice(0, 300), ...(e.reply ? { reply: e.reply } : {}) });
   } finally {
     state.regenId = null; refreshResults();
   }
@@ -6719,7 +6801,7 @@ async function doStartSession() {
       }
     } catch(e) {
       toast('Ошибка генерации: ' + e.message);
-      jlog('error', null, { stage: 'generate_session', message: String(e.message || '').slice(0, 300) });
+      jlog('error', null, { stage: 'generate_session', message: String(e.message || '').slice(0, 300), ...(e.reply ? { reply: e.reply } : {}) });
       state.loading = false;
       document.getElementById('session-overlay')?.remove();
       return;
