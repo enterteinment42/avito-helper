@@ -172,10 +172,10 @@
     }
     input:focus, select:focus, textarea:focus { border-color: var(--teal); }
     select { cursor: pointer; }
-    textarea { resize: vertical; min-height: 76px; font-family: var(--fm); font-size: 13px; }
+    textarea { resize: vertical; min-height: 76px; font-family: var(--fm); font-size: 13px; field-sizing: content; }
     /* «Доп. указания» — главная задача генератору, а не пара слов: поле растёт
        вниз по тексту (field-sizing там, где браузер умеет, иначе — JS в обработчике input). */
-    textarea.notes-grow { min-height: 120px; max-height: 60vh; field-sizing: content; font-family: inherit; font-size: 14px; line-height: 1.45; }
+    textarea.notes-grow { min-height: 120px; field-sizing: content; font-family: inherit; font-size: 14px; line-height: 1.45; }
 
     .check-group { display: flex; flex-wrap: wrap; gap: 6px; }
     .chip {
@@ -345,6 +345,7 @@
     .title-val {
       font-family: var(--fm); font-size: 14px; font-weight: 500;
       color: var(--text); flex: 1; line-height: 1.4; word-break: break-word;
+      min-height: 0;
     }
     .tlen {
       font-family: var(--fm); font-size: 10px; padding: 2px 6px;
@@ -412,11 +413,12 @@
     .conv-title {
       font-family: var(--fm); font-size: 17px; font-weight: 600;
       color: var(--text); line-height: 1.4; word-break: break-word;
+      min-height: 0;
     }
     .conv-tlen-row { display: flex; justify-content: flex-end; margin-top: 5px; }
     .conv-desc {
       font-size: 13px; color: var(--text2); white-space: pre-wrap;
-      word-break: break-word; line-height: 1.7; max-height: 260px; overflow-y: auto;
+      word-break: break-word; line-height: 1.7;
       background: var(--card3); border-radius: var(--rs); padding: 12px;
     }
     .conv-btn {
@@ -564,7 +566,7 @@
     .batch-row.expanded .batch-row-body { display: flex; }
     .batch-desc-box {
       font-size: 12px; color: var(--text2); white-space: pre-wrap; word-break: break-word;
-      line-height: 1.65; max-height: 200px; overflow-y: auto;
+      line-height: 1.65;
       background: var(--card3); border-radius: var(--rs); padding: 10px;
     }
     .batch-copy-row { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -607,8 +609,8 @@
     .session-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; margin-bottom: 4px; }
     .session-region-badge { display: inline-block; font-family: var(--fm); font-size: 13px; color: var(--teal-h); background: var(--teal-d); padding: 3px 10px; border-radius: 6px; margin-bottom: 6px; }
     .session-product { font-size: 15px; color: var(--text2); }
-    .session-title-val { font-family: var(--fm); font-size: 17px; font-weight: 600; color: var(--text); line-height: 1.4; word-break: break-word; margin-bottom: 6px; }
-    .session-desc-val { font-size: 13px; color: var(--text2); white-space: pre-wrap; word-break: break-word; line-height: 1.7; max-height: 240px; overflow-y: auto; background: var(--card3); border-radius: var(--rs); padding: 12px; }
+    .session-title-val { font-family: var(--fm); font-size: 17px; font-weight: 600; color: var(--text); line-height: 1.4; word-break: break-word; margin-bottom: 6px; min-height: 0; }
+    .session-desc-val { font-size: 13px; color: var(--text2); white-space: pre-wrap; word-break: break-word; line-height: 1.7; background: var(--card3); border-radius: var(--rs); padding: 12px; }
     .session-actions { display: flex; flex-direction: column; gap: 8px; }
     .session-btn-done { background: var(--ok); color: #fff; border: none; border-radius: var(--rs); padding: 14px; font-size: 15px; font-weight: 600; cursor: pointer; transition: opacity .15s; }
     .session-btn-done:hover { opacity: .88; }
@@ -13798,19 +13800,44 @@ document.addEventListener('change', e => {
   }
 });
 
+// field-sizing: content — в Chrome/Edge окна растут сами. В остальных браузерах
+// подгоняем высоту по тексту после каждой отрисовки, иначе предзаполненные поля
+// (описания, «Доп. указания») показывались бы с внутренней прокруткой.
+const FIELD_SIZING_OK = CSS.supports('field-sizing', 'content');
+function autoGrowTextareas(root = document) {
+  for (const el of root.querySelectorAll('textarea')) {
+    // Скрытые (свёрнутая строка пакета, закрытая вкладка) не трогаем: их высота
+    // считалась бы по нулевому месту. Раскрытие меняет class — observer догонит.
+    if (!el.getClientRects().length) continue;
+    el.style.height = 'auto';
+    el.style.height = el.scrollHeight + 2 + 'px';
+  }
+}
+if (!FIELD_SIZING_OK) {
+  let growTimer;
+  new MutationObserver(() => {
+    clearTimeout(growTimer);
+    growTimer = setTimeout(() => autoGrowTextareas(), 60);
+  }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+  autoGrowTextareas();
+}
+
 document.addEventListener('input', e => {
   const el = e.target;
-  if (el.dataset.resultEdit) { updateResultEditor(el); return; }
+  if (el.dataset.resultEdit) {
+    if (!FIELD_SIZING_OK) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 2 + 'px'; }
+    updateResultEditor(el); return;
+  }
+  // Запасной путь для браузеров без field-sizing: текстовые окна растут по тексту
+  if (el.tagName === 'TEXTAREA' && !FIELD_SIZING_OK) {
+    el.style.height = 'auto'; el.style.height = el.scrollHeight + 2 + 'px';
+  }
   const catalogFields = el.closest('#product-catalog-fields');
   if (catalogFields) catalogFields.dataset.dirty = 'true';
   const act = el.dataset.act;
   if (act === 'field') {
     catalogFormIsNew = false;
     if (!(el.dataset.k === 'games' && subGamesField(el))) state.form[el.dataset.k] = el.value;
-    // Запасной путь для браузеров без field-sizing: подгоняем высоту по тексту
-    if (el.classList.contains('notes-grow') && !CSS.supports('field-sizing', 'content')) {
-      el.style.height = 'auto'; el.style.height = el.scrollHeight + 2 + 'px';
-    }
     clearTimeout(el._t); el._t = setTimeout(save, 400);
   }
   if (act === 'dur-price') {
