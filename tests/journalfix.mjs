@@ -109,6 +109,18 @@ export async function runJournalfix(browser, base, t) {
       await doRotate(7, 'light');
       out.rot = { sentSig: sent.includes(a), sentBody: sent.includes('Живое тело финала'),
                   resSig: [a, b].some(s => (state.rotResult?.desc || '').endsWith(s)) };
+
+      // Порядок круга подписей случайный и не повторяется от генерации к генерации
+      // (замечание Дениса 10.12 про «всегда 159 руб»). Random подменяем фиксированной
+      // последовательностью — тест не должен зависеть от удачи.
+      const origRandom = Math.random;
+      const seq = [0.05, 0.9, 0.5, 0.1, 0.7, 0.3, 0.95, 0.2, 0.6];
+      let ri = 0;
+      Math.random = () => seq[ri++ % seq.length];
+      state.settings.sigGame = ['R1', 'R2', 'R3'];
+      const rnd = Array.from({ length: 9 }, () => sigAttach({ description: 'R' }, 'game')._sig);
+      Math.random = origRandom;
+      out.rnd = { list: rnd, rounds: [rnd.slice(0, 3), rnd.slice(3, 6), rnd.slice(6, 9)] };
       return out;
     }, [SIG_A, SIG_B, GEN, GAME_FORM]);
 
@@ -126,6 +138,12 @@ export async function runJournalfix(browser, base, t) {
     t.eq('категория без пула — без подписи', r.physDesc, 'Вещь.');
     t.ok('🔄 видна только когда есть на что менять', !r.btnOne && r.btnTwo, JSON.stringify([r.btnOne, r.btnTwo]));
     t.ok('текст без подписи не меняется ни на байт', r.stripSame);
+    t.ok('круг подписей рандомизирован: порядок меняется между генерациями',
+      new Set(r.rnd.rounds.map(x => x.join('|'))).size > 1
+      && r.rnd.rounds.every(x => x.slice().sort().join(',') === 'R1,R2,R3'),
+      JSON.stringify(r.rnd.rounds));
+    t.ok('подписи не повторяются подряд',
+      r.rnd.list.every((s, i) => i === 0 || s !== r.rnd.list[i - 1]), JSON.stringify(r.rnd.list));
     t.ok('в примерах для модели тело финала есть, подписи нет', r.fewshot.hasBody && !r.fewshot.hasSig, JSON.stringify(r.fewshot));
     t.ok('ротация: модели уходит текст без подписи, результат — с подписью из пула',
       !r.rot.sentSig && r.rot.sentBody && r.rot.resSig, JSON.stringify(r.rot));

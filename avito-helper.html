@@ -1094,12 +1094,17 @@ const BUILTIN_CATS = [
       { key: 'games', type: 'subGames', label: 'Список игр',
         pRender: f => {
           const { core, masking } = buildGamesLists(f.subType);
-          const extraGames = [f.catalogGames, f.games].filter(Boolean).map(text => text.trim()).join(', ');
-          // Ручной ввод продавца считаем ядром — крючок можно брать и оттуда
-          const hookPool = [core, extraGames].filter(Boolean).join(', ');
-          return (hookPool || masking)
+          const catActive = !!(core || masking);
+          // Каталога нет — ручной список сам становится пулом: 5 случайных в крючок,
+          // остальные в тело. Раньше он уходил одной строкой в том же порядке всегда.
+          const manual = !catActive && f.games ? manualGamesLists(f.games, 5) : null;
+          const extraGames = [f.catalogGames, catActive ? f.games : ''].filter(Boolean)
+            .map(text => String(text).trim()).join(', ');
+          const hookPool = [core, manual?.core, extraGames].filter(Boolean).join(', ');
+          const restPool = [masking, manual?.masking].filter(Boolean).join(', ');
+          return (hookPool || restPool)
             ? `Ключевые игры (крючок в названии — ТОЛЬКО отсюда, бери 1-2 из начала списка): ${hookPool || '(не указаны)'}
-Доп. игры для разнообразия ОПИСАНИЯ (в названии/крючке НЕ использовать): ${masking || '(нет)'}`
+Доп. игры для разнообразия ОПИСАНИЯ (в названии/крючке НЕ использовать): ${restPool || '(нет)'}`
             : `Список игр: (не указан)`;
         },
         reqCheck: f => {
@@ -3342,6 +3347,21 @@ function subGamesCarry(prev) {
   if (state.form?.subType) state.form.games = subGamesFor(state.form);
 }
 
+// Ручной «Список игр» — запасной путь, когда каталог подписки пуст. Раньше он
+// уходил в промпт фиксированной строкой, и порядок повторялся из объявления в
+// объявление. Теперь это тоже пул: 5 случайных — крючок, остальные — тело.
+function manualGamesLists(text, coreCount = 5) {
+  const items = String(text || '').split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [items[i], items[j]] = [items[j], items[i]];
+  }
+  return {
+    core: items.slice(0, coreCount).join(', ') || null,
+    masking: items.slice(coreCount).join(', ') || null,
+  };
+}
+
 // Раньше отдавал один перемешанный список без различия ядро/маскировка —
 // модель могла утянуть в крючок названия СЛУЧАЙНУЮ маскирующую игру (аудит Fable 5).
 // Теперь ядро и маскировка возвращаются раздельно: ядро идёт в промпт как
@@ -3888,9 +3908,13 @@ function styleLabel(f) {
 // вариант из пула после генерации и вырезает пул из всего, что уходит модели
 // (примеры, перефраз, ротация), — иначе она начнёт подпись пересказывать.
 // ══════════════════════════════════════════
-// Счётчик круга — не в настройках: он менялся бы на каждой генерации и гонял
-// документ настроек на сервер (та же причина, что у списка частых сцен).
-const SIG_IDX_KEY = 'avito_sig_i';
+// Круг подписей — в памяти страницы: в настройках он гонял бы документ на сервер.
+// Порядок случайный, варианты не повторяются до конца круга и не совпадают с
+// предыдущей подписью — иначе при пуле, равном числу вариантов, первый всегда
+// получал один и тот же текст (замечание Дениса 10.12 про «159 руб»).
+const SIG_USED = {};
+const SIG_LAST = {};
+const sigUsed = category => SIG_USED[category] || (SIG_USED[category] = new Set());
 
 function sigList(key) {
   const s = typeof state !== 'undefined' && state.settings;
@@ -3931,15 +3955,25 @@ function sigStrip(text, extra) {
   return hit ? t.replace(/\n{3,}/g, '\n\n').trim() : t;
 }
 // Следующая по кругу; skip — та, что стоит сейчас (кнопка «🔄» не должна
-// вернуть ту же самую).
+// вернуть ту же самую). Выбор случайный среди ещё не использованных в круге и
+// не равных предыдущей; круг кончился — начинаем заново без повтора последней.
 function sigNext(category, skip) {
   const pool = sigPool(category);
   if (!pool.length) return '';
-  let i = 0;
-  try { i = +localStorage.getItem(SIG_IDX_KEY) || 0; } catch(e) {}
-  if (pool.length > 1 && pool[i % pool.length] === skip) i++;
-  try { localStorage.setItem(SIG_IDX_KEY, String(i + 1)); } catch(e) {}
-  return pool[i % pool.length];
+  const used = sigUsed(category);
+  const last = SIG_LAST[category];
+  const free = list => list.filter(s => s !== skip && s !== last && !used.has(s));
+  let avail = free(pool);
+  if (!avail.length) {
+    used.clear();
+    avail = free(pool);
+    if (!avail.length) avail = pool.filter(s => s !== skip);
+    if (!avail.length) avail = pool.slice();
+  }
+  const sig = avail[Math.floor(Math.random() * avail.length)];
+  used.add(sig);
+  SIG_LAST[category] = sig;
+  return sig;
 }
 function sigAttach(v, category) {
   if (!v || !sigOn(category)) return v;

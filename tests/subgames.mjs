@@ -165,4 +165,60 @@ export async function runSubgames(browser, base, t) {
       t.ok('консоль чистая', consoleErrors.length === 0, consoleErrors.join('\n'));
     } finally { await ctx.close(); }
   }
+
+  // ── Ручной список — пул: 5 случайных в крючок, остальные в тело (10.12) ──
+  {
+    const { ctx, page, consoleErrors } = await openApp(browser, url);
+    try {
+      const pool = await page.evaluate(() => {
+        state.catalogs = {};
+        state.form = { ...DEF_FORM, category: 'gaming_sub', subType: 'PS Plus Extra',
+          games: 'A, B, C, D, E, F, G', durations: [{ period: '1 месяц', price: '1700' }],
+          platforms: ['PS4', 'PS5'] };
+        const parse = () => {
+          const txt = catInfoBlock(state.form);
+          const raw = re => ((txt.match(re) || [])[1] || '');
+          const split = s => s === '(нет)' || s === '(не указаны)'
+            ? [] : s.split(',').map(x => x.trim()).filter(Boolean);
+          return { key: split(raw(/Ключевые игры[^:]*: (.*)/)), rest: split(raw(/Доп\. игры[^:]*: (.*)/)) };
+        };
+        const calls = Array.from({ length: 40 }, parse);
+        const keySets = new Set(calls.map(c => [...c.key].sort().join(', ')));
+        const all = new Set(calls.flatMap(c => [...c.key, ...c.rest]));
+        state.form.games = 'A, B, C';
+        const short = parse();
+        return {
+          uniqueKeySets: keySets.size,
+          coreSizes: [...new Set(calls.map(c => c.key.length))],
+          restSizes: [...new Set(calls.map(c => c.rest.length))],
+          all: [...all].sort().join(', '),
+          short,
+        };
+      });
+      t.ok('ручной список перемешивается: набор крючка меняется от генерации к генерации',
+        pool.uniqueKeySets > 1, JSON.stringify(pool));
+      t.eq('в крючке ровно 5 игр', JSON.stringify(pool.coreSizes), JSON.stringify([5]));
+      t.eq('остальные уходят в доп. игры', JSON.stringify(pool.restSizes), JSON.stringify([2]));
+      t.eq('все игры списка участвуют', pool.all, 'A, B, C, D, E, F, G');
+      t.eq('если игр меньше 5 — все в крючке', pool.short.key.length, 3);
+      t.eq('и доп. игр нет', pool.short.rest.length, 0);
+
+      // Каталог активен — ручной список по-прежнему идёт в крючок, а не делится
+      const cat = await page.evaluate(() => {
+        state.catalogs = { 'EA Play': { core: ['FC 26', 'Battlefield 6'], masking: ['Dead Space'] } };
+        state.form = { ...DEF_FORM, category: 'gaming_sub', subType: 'EA Play',
+          games: 'Manual 1, Manual 2', durations: [{ period: '1 месяц', price: '1700' }],
+          platforms: ['PS4', 'PS5'] };
+        const txt = catInfoBlock(state.form);
+        return {
+          key: (txt.match(/Ключевые игры[^:]*: (.*)/) || [])[1] || '',
+          rest: (txt.match(/Доп\. игры[^:]*: (.*)/) || [])[1] || '',
+        };
+      });
+      t.ok('с каталогом ручной список не делится: обе игры в крючке',
+        /Manual 1/.test(cat.key) && /Manual 2/.test(cat.key), cat.key);
+      t.ok('маскирующая игра каталога осталась в теле', /Dead Space/.test(cat.rest), cat.rest);
+      t.ok('консоль чистая', consoleErrors.length === 0, consoleErrors.join('\n'));
+    } finally { await ctx.close(); }
+  }
 }

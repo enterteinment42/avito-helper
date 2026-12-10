@@ -82,6 +82,13 @@ function scanSnapshot(page, cases, drop = []) {
   }, [cases, drop]);
 }
 
+// Ручной «Список игр» без каталога теперь перемешивается и делится на крючок/тело
+// (10.12). Это осознанное изменение: сами строки проверяет subgames, здесь сравниваем
+// остальной промпт, подменяя только эти две строки.
+const manualGamesBlock = text => text
+  .replace(/^Ключевые игры[^\n]*/m, 'Ключевые игры: [пул]')
+  .replace(/^Доп\. игры[^\n]*/m, 'Доп. игры: [пул]');
+
 // Снимаем промпт и валидацию настоящими функциями приложения.
 async function snapshot(page) {
   return page.evaluate(cases => {
@@ -97,6 +104,7 @@ async function snapshot(page) {
         info: catInfoBlock(state.form),
         msg: buildMsg(),
         miss: validateForm().join(' | '),
+        manual: !c.catalogs,
       });
     }
     return out;
@@ -137,10 +145,14 @@ export async function runParity(browser, base, t) {
     const b = (await snapshot(old.page)).map(x => ({ ...x, info: expectedPrompt(x.name, swap(x.info)), msg: expectedPrompt(x.name, swap(x.msg)) }));
     t.eq('число форм совпало', a.length, b.length);
     for (let i = 0; i < a.length; i++) {
-      t.ok(`[${a[i].name}] блок категории идентичен`, a[i].info === b[i].info,
-        `новый:\n${a[i].info}\n---\nстарый:\n${b[i].info}`);
-      t.ok(`[${a[i].name}] полный промпт идентичен`, a[i].msg === b[i].msg,
-        `новый:\n${a[i].msg}\n---\nстарый:\n${b[i].msg}`);
+      const infoA = a[i].manual ? manualGamesBlock(a[i].info) : a[i].info;
+      const infoB = b[i].manual ? manualGamesBlock(b[i].info) : b[i].info;
+      const msgA = a[i].manual ? manualGamesBlock(a[i].msg) : a[i].msg;
+      const msgB = b[i].manual ? manualGamesBlock(b[i].msg) : b[i].msg;
+      t.ok(`[${a[i].name}] блок категории идентичен`, infoA === infoB,
+        `новый:\n${infoA}\n---\nстарый:\n${infoB}`);
+      t.ok(`[${a[i].name}] полный промпт идентичен`, msgA === msgB,
+        `новый:\n${msgA}\n---\nстарый:\n${msgB}`);
       t.ok(`[${a[i].name}] валидация идентична`, a[i].miss === b[i].miss,
         `новая: ${a[i].miss}\n        старая: ${b[i].miss}`);
     }
