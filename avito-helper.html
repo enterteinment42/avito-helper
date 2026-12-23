@@ -1005,8 +1005,7 @@ function freshVision() {
 }
 
 const CLAUDE_MODELS = [
-  { id: 'claude-sonnet-5',    label: 'Claude Sonnet 5 (рекомендуется)'  },
-  { id: 'claude-opus-5',      label: 'Claude Opus 5 (самый умный)'      },
+  { id: 'claude-sonnet-5-6',  label: 'Claude Sonnet 5.6 (рекомендуется)' },
   { id: 'claude-haiku-4-5',   label: 'Claude Haiku 4.5 (быстро/дёшево)' },
 ];
 
@@ -1016,8 +1015,7 @@ const CLAUDE_MODELS = [
 // ронял любую генерацию (не всплывало только потому, что дефолтом был Sonnet 4.6).
 // Здесь же — режим размышления и версия инструмента веб-поиска.
 const MODEL_CAPS = {
-  'claude-sonnet-5':  { sampling: false, thinking: 'adaptive', webSearch: 'web_search_20260209' },
-  'claude-opus-5':    { sampling: false, thinking: 'adaptive', webSearch: 'web_search_20260209' },
+  'claude-sonnet-5-6': { sampling: false, thinking: 'adaptive', webSearch: 'web_search_20260209' },
   'claude-haiku-4-5': { sampling: true,  thinking: null,       webSearch: 'web_search_20250305' },
 };
 // Неизвестная модель — самый осторожный набор: ничего необязательного не шлём,
@@ -1028,9 +1026,12 @@ function modelCaps(id) { return MODEL_CAPS[id] || CAPS_FALLBACK; }
 // Настройки живут в localStorage с прошлых версий: без переноса Денис остался бы
 // на снятой с полки модели, а select показывал бы пустоту (её нет в списке).
 const MODEL_MIGRATION = {
-  'claude-sonnet-4-6': 'claude-sonnet-5',
-  'claude-opus-4-7': 'claude-opus-5',
-  'claude-opus-4-6': 'claude-opus-5',
+  'claude-sonnet-5': 'claude-sonnet-5-6',
+  'claude-sonnet-4-6': 'claude-sonnet-5-6',
+  // Opus убран из списка 23.12.2026 (решение владельца)
+  'claude-opus-5': 'claude-sonnet-5-6',
+  'claude-opus-4-7': 'claude-sonnet-5-6',
+  'claude-opus-4-6': 'claude-sonnet-5-6',
   'claude-haiku-4-5-20251001': 'claude-haiku-4-5',
 };
 
@@ -1608,7 +1609,7 @@ function addRefFromText(title, desc, source = 'mine', category = null) {
 
 const DEF_SETTINGS = {
   provider: 'claude',
-  model: 'claude-sonnet-5',
+  model: 'claude-sonnet-5-6',
   orModel: 'anthropic/claude-3.5-sonnet',
   customSys: '',
   customSysHist: [],  // прежние версии своего промпта, свежие первыми, до 5: [{ text, at }] (F24)
