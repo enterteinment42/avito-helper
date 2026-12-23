@@ -4848,8 +4848,11 @@ ${stripDigitalHeader(sigStrip(v.description))}
     });
     const [nv] = parseVariants(text);
     if (!nv) throw new Error('Пустой ответ от AI');
-    attachDigitalHeader(nv, v._category, !!v._phys);
-    sigAttach(nv, v._category || state.form.category);
+    // Категория — как у sigAttach: у старого варианта _category может не быть,
+    // и тогда шапка цифрового объявления пропадала молча (задача N-283)
+    const rephCategory = v._category || state.form.category;
+    attachDigitalHeader(nv, rephCategory, !!v._phys);
+    sigAttach(nv, rephCategory);
     jlog('generated', v._chain || null, {
       path: 'rephrase', baseTitle: v.title || '',
       variants: [{ title: nv.title || '', description: nv.description || '' }],
@@ -4998,8 +5001,11 @@ async function doRotate(recId, mode) {
     });
     const [nv] = parseVariants(text);
     if (!nv) throw new Error('Пустой ответ от AI');
-    attachDigitalHeader(nv, rec._category, !!rec._phys);
-    sigAttach(nv, rec._category || state.form.category);
+    // Категория — как у sigAttach: запись Истории могла остаться без _category,
+    // и тогда шапка цифрового объявления пропадала молча (задача N-283)
+    const rotCategory = rec._category || state.form.category;
+    attachDigitalHeader(nv, rotCategory, !!rec._phys);
+    sigAttach(nv, rotCategory);
 
     // Совпадение с названием на ДРУГОМ аккаунте не запрещено (решение владельца),
     // но показать его надо: два своих профиля площадка может связать.
