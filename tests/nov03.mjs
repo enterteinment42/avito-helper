@@ -175,6 +175,112 @@ export async function runNov03(browser, base, t) {
     await ctx.close();
   }
 
+  // ── 3в. Шапка «свяжитесь со мной» у цифрового объявления ─
+  // Задача N-283: шапка терялась молча там, где attachDigitalHeader получал
+  // категорию без запасного значения, хотя соседний sigAttach брал
+  // `|| state.form.category`. Проверяем все пути генерации и правки игры.
+  {
+    const { ctx, page, consoleErrors } = await openApp(browser, base + '/avito-helper.html');
+    const r = await page.evaluate(async () => {
+      const out = {};
+      const GAME = { ...JSON.parse(JSON.stringify(DEF_FORM)), category: 'game', gameName: 'Spider-Man 2', gamePlatforms: ['PS5'], gamePrice: '4500' };
+      const ONE = JSON.stringify({ variants: [{ id: 1, title: 'Spider-Man 2 (PS5)', description: 'Тело объявления про игру. Оформляется онлайн.', style: 'деловой' }] });
+      const TITLES = JSON.stringify({ titles: [{ title: 'Spider-Man 2 (PS5)', hook: 'экшн' }] });
+      const count = s => String(s || '').split(DIGITAL_HEADER).length - 1;
+      const hdr = s => String(s || '').startsWith(DIGITAL_HEADER);
+      const check = s => ({ hdr: hdr(s), once: count(s) === 1 });
+
+      // основной путь
+      window.callAI = async () => ONE;
+      state.form = { ...GAME };
+      state.results = []; state.extraResults = []; state.batchResults = []; state.titleStep = null;
+      await doGenerate();
+      out.main = { n: state.results.length, ...check(state.results[0]?.description) };
+
+      // копирование: кнопка «Описание» несёт текст с шапкой, ровно одной
+      state.tab = 'generator'; render();
+      const copyBtn = document.querySelector(`[data-vid="${state.results[0]?.id}"] [data-act="copy"][data-j="desc"]`);
+      out.copy = check(copyBtn ? copyBtn.getAttribute('data-text') : '');
+
+      // пакет
+      window.callAI = async () => ONE;
+      state.batchRegions = ['Москва', 'Киров'];
+      await doBatchGenerate({ ...GAME });
+      out.batch = { n: state.batchResults.length, ...check(state.batchResults[0]?.variant?.description) };
+
+      // названия → описания
+      window.callAI = async m => /"titles"/.test(m[0].content) ? TITLES : ONE;
+      state.form = { ...GAME };
+      state.batchResults = []; state.titleStep = null; state.results = [];
+      await doGenTitlesOnly();
+      state.titleStep.selected[state.titleStep.titles[0].id] = true;
+      await doGenDescriptionsForTitles();
+      out.titles = { n: state.results.length, ...check(state.results[0]?.description) };
+
+      // ↻ перегенерация варианта без _category — категория из снимка формы
+      window.callAI = async () => ONE;
+      state.form = { ...GAME };
+      state.resultsForm = { ...GAME };
+      state.results = [{ id: 1, title: 'Старое', description: 'Старое тело' }];
+      state.extraResults = [];
+      await doRegen(1);
+      out.regen = check(state.results[0]?.description);
+
+      // 🔄 другая подпись из пула
+      state.settings.sigGame = ['Подпись продавца, раз', 'Подпись продавца, два'];
+      state.results = [{ id: 1, title: 'Игра', description: DIGITAL_HEADER + '\n\nТело объявления.\n\nПодпись продавца, раз',
+                         _category: 'game', _sig: 'Подпись продавца, раз' }];
+      state.extraResults = [];
+      state.tab = 'generator'; render();
+      document.querySelector('[data-act="sig-swap"]')?.click();
+      out.swap = check(state.results[0]?.description);
+      state.settings.sigGame = [];
+
+      // переделка варианта (↺ Перефраз): вариант без _category
+      window.callAI = async () => ONE;
+      state.form = { ...GAME };
+      state.results = [{ id: 2, title: 'Spider-Man 2', description: DIGITAL_HEADER + '\n\nТело объявления.' }];
+      state.extraResults = [];
+      state.tab = 'generator'; render();
+      await doRephrase(2);
+      out.rephrase = check(document.getElementById('reph-2')?._rephResult?.description);
+
+      // ротация записи Истории без _category
+      window.callAI = async () => ONE;
+      state.form = { ...GAME };
+      state.db = [{ id: 1, _uid: 'u1', product: 'Spider-Man 2', region: 'Москва', title: 'Заголовок',
+                    description: 'Тело объявления про игру.', status: 'active', note: '', date: '01.12.2026' }];
+      await doRotate(1, 'light');
+      out.rotate = check(state.rotResult?.desc);
+
+      // физ.-режим: шапки нет ни на одном из ручных путей
+      state.db = [{ id: 1, _uid: 'u1', product: 'Spider-Man 2', region: 'Москва', title: 'Заголовок',
+                    description: 'Тело объявления про игру.', status: 'active', note: '', date: '01.12.2026',
+                    _category: 'game', _phys: true }];
+      await doRotate(1, 'light');
+      out.physRotate = count(state.rotResult?.desc) === 0;
+      state.results = [{ id: 3, title: 'Spider-Man 2', description: 'Тело объявления.', _category: 'game', _phys: true }];
+      state.extraResults = []; state.tab = 'generator'; render();
+      await doRephrase(3);
+      out.physRephrase = count(document.getElementById('reph-3')?._rephResult?.description) === 0;
+
+      return out;
+    });
+
+    t.eq('основной путь: игра получает шапку', JSON.stringify([r.main.n, r.main.hdr, r.main.once]), '[1,true,true]');
+    t.ok('копирование отдаёт шапку ровно один раз', r.copy.hdr && r.copy.once);
+    t.eq('пакет: шапка в каждом варианте', JSON.stringify([r.batch.n, r.batch.hdr, r.batch.once]), '[2,true,true]');
+    t.eq('названия → описания: шапка есть', JSON.stringify([r.titles.n, r.titles.hdr, r.titles.once]), '[1,true,true]');
+    t.ok('↻ перегенерация без _category: шапка на месте', r.regen.hdr && r.regen.once);
+    t.ok('🔄 подпись: шапка остаётся одна', r.swap.hdr && r.swap.once);
+    t.ok('перефраз варианта без _category: шапка на месте', r.rephrase.hdr && r.rephrase.once);
+    t.ok('ротация записи без _category: шапка на месте', r.rotate.hdr && r.rotate.once);
+    t.ok('физ.-режим: в ротации шапки нет', r.physRotate);
+    t.ok('физ.-режим: в перефразе шапки нет', r.physRephrase);
+    t.ok('консоль чистая', consoleErrors.length === 0, consoleErrors.join('\n'));
+    await ctx.close();
+  }
+
   // ── 3б. Исправления по ревью 03.11 ───────────────────────
   {
     const { ctx, page, consoleErrors } = await openApp(browser, base + '/avito-helper.html');
